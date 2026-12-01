@@ -106,7 +106,7 @@ class ForeachAbstractHandler:
             return True
         else:
             attrs[k] = attrs[k].replace("${" + key_to_change + "}", str(val_to_change))
-            attrs[k] = attrs[k].replace(key_to_change, str(val_to_change))
+            attrs[k] = ForeachAbstractHandler.replace_references(attrs[k], key_to_change, val_to_change)
             return True
 
     @staticmethod
@@ -142,33 +142,28 @@ class ForeachAbstractHandler:
                     nested_attrs = self._update_attributes(v[0], {key_to_change: val_to_change})
                     foreach_attributes.extend([k + '.' + na for na in nested_attrs])
                 elif isinstance(v, list) and len(v) == 1 and isinstance(v[0], str) and key_to_change in v[0]:
-                    if attrs[k][0] == "${" + key_to_change + "}":
-                        attrs[k][0] = val_to_change
-                        v_changed = True
-                    elif f"{key_to_change}." in attrs[k][0] and isinstance(val_to_change, dict):
-                        key = attrs[k][0].replace("}", "").split('.')[-1]
-                        attrs[k][0] = val_to_change.get(key)
-                        v_changed = True
-                    else:
-                        attrs[k][0] = attrs[k][0].replace("${" + key_to_change + "}", str(val_to_change))
-                        if self.need_to_add_quotes(attrs[k][0], key_to_change):
-                            attrs[k][0] = attrs[k][0].replace(key_to_change, f'"{str(val_to_change)}"')
-                        else:
-                            attrs[k][0] = attrs[k][0].replace(key_to_change, str(val_to_change))
-                        v_changed = True
+                    v[0] = self._update_list_item(v[0], key_to_change, val_to_change)
+                    v_changed = True
                 elif isinstance(v, list) and len(v) == 1 and isinstance(v[0], list):
-                    for i, item in enumerate(v):
-                        if isinstance(item, str) and (key_to_change in item or "${" + key_to_change + "}" in item):
-                            if v[i] == "${" + key_to_change + "}":
-                                v[i] = val_to_change
-                                v_changed = True
-                            else:
-                                v[i] = item.replace("${" + key_to_change + "}", str(val_to_change))
-                                v[i] = v[i].replace(key_to_change, str(val_to_change))
-                                v_changed = True
+                    # a list attribute like `cidr_blocks = [each.value]` is parsed to [['${each.value}']]
+                    for i, item in enumerate(v[0]):
+                        if isinstance(item, str) and key_to_change in item:
+                            v[0][i] = self._update_list_item(item, key_to_change, val_to_change)
+                            v_changed = True
                 if v_changed:
                     foreach_attributes.append(k)
         return foreach_attributes
+
+    def _update_list_item(self, item: str, key_to_change: str, val_to_change: Any) -> Any:
+        if item == "${" + key_to_change + "}":
+            return val_to_change
+        if f"{key_to_change}." in item and isinstance(val_to_change, dict):
+            return val_to_change.get(item.replace("}", "").split('.')[-1])
+
+        item = item.replace("${" + key_to_change + "}", str(val_to_change))
+        if self.need_to_add_quotes(item, key_to_change):
+            return item.replace(key_to_change, f'"{str(val_to_change)}"')
+        return self.replace_references(item, key_to_change, val_to_change)
 
     @staticmethod
     def _update_block_name_and_id(block: TerraformBlock, idx: int | str) -> str:
@@ -273,3 +268,23 @@ class ForeachAbstractHandler:
             return True
 
         return False
+
+    @staticmethod
+    def replace_references(code: str, key: str, value: Any) -> str:
+        """
+        Replaces the references to `key` that are left after the `${key}` interpolations were replaced.
+
+        Inside an expression a string value has to stay a string literal, otherwise it turns into a number or
+        an unknown name: `${contains(["443"], each.value)}` -> `${contains(["443"], "443")}`
+        """
+        if not isinstance(value, str) or "${" not in code:
+            return code.replace(key, str(value))
+
+        escaped_key = re.escape(key)
+        # replaced in a single pass, so a value that contains the key itself is not replaced a second time.
+        # `each.value.name` and `each.value[0]` are not references to a string value, they stay unquoted
+        return re.sub(
+            rf'(?P<reference>(?<![\w.]){escaped_key}(?![\w.\[]))|{escaped_key}',
+            lambda match: f'"{value}"' if match.group("reference") else value,
+            code,
+        )

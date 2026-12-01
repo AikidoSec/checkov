@@ -55,6 +55,8 @@ class TestTerraformEvaluation(TestCase):
             replace_string_value('${var.s == "x" ? var.s : "other"}', "var.s", "x"),
         )
         self.assertEqual("LRS", evaluate_terraform('${"x" == "x" ? "LRS" : "GRS"}'))
+        self.assertEqual("LRS", evaluate_terraform('${"x" == "x" ? "LRS" : "GRS"}', keep_interpolations=False))
+        self.assertEqual("GRS", evaluate_terraform('${"x" == "y" ? "LRS" : "GRS"}', keep_interpolations=False))
 
     def test_null_compare_rewrite_replaces_variable_reused_in_branch(self):
         rewritten = replace_null_compare_operands("${var.max_pods != None ? var.max_pods : 7}", "var.max_pods")

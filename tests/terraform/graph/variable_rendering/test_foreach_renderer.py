@@ -226,7 +226,23 @@ def test_tf_definitions_and_breadcrumbs():
         ({"test_key": ["${test_val}"]}, {"test_val": True}, {"test_key": [True]}, ['test_key']),
         ({"test_key": {"a": "${test_val}"}}, {"test_val": "new_val"}, {"test_key": {"a": "new_val"}}, ['test_key.a']),
         ({"test_key": {"a": {"b": "${test_val}"}}}, {"test_val": "new_val"}, {"test_key": {"a": {"b": "new_val"}}}, ['test_key.a.b']),
-        ({'ports': '${each.value.port}', 'protocol': 'tcp'}, {'each.value': {'name': 'name-open-ssh', 'port': '22', 'range': '0.0.0.0/0', 'tag': 'allow-ssh'}}, {'ports': '22', 'protocol': 'tcp'}, ['ports'])
+        ({'ports': '${each.value.port}', 'protocol': 'tcp'}, {'each.value': {'name': 'name-open-ssh', 'port': '22', 'range': '0.0.0.0/0', 'tag': 'allow-ssh'}}, {'ports': '22', 'protocol': 'tcp'}, ['ports']),
+        ({"protocol": ['${each.value == "443" ? "TLS" : "TCP"}']}, {"each.value": "443"}, {"protocol": ['${"443" == "443" ? "TLS" : "TCP"}']}, ['protocol']),
+        ({"protocol": ['${"443" != each.key ? "TCP" : "TLS"}']}, {"each.key": "443"}, {"protocol": ['${"443" != "443" ? "TCP" : "TLS"}']}, ['protocol']),
+        ({"protocol": '${each.value == "443" ? "TLS" : "TCP"}'}, {"each.value": "443"}, {"protocol": '${"443" == "443" ? "TLS" : "TCP"}'}, ['protocol']),
+        ({"protocol": ['${count.index == 0 ? "TLS" : "TCP"}']}, {"count.index": 0}, {"protocol": ['${0 == 0 ? "TLS" : "TCP"}']}, ['protocol']),
+        ({"protocol": ['${contains(["443", "8443"], each.value) ? "TLS" : "TCP"}']}, {"each.value": "443"}, {"protocol": ['${contains(["443", "8443"], "443") ? "TLS" : "TCP"}']}, ['protocol']),
+        ({"protocol": '${lookup(var.protocols, each.key, "TCP")}'}, {"each.key": "443"}, {"protocol": '${lookup(var.protocols, "443", "TCP")}'}, ['protocol']),
+        ({"arn": ['${aws_lb_target_group.tg[each.key].arn}']}, {"each.key": "443"}, {"arn": ['${aws_lb_target_group.tg["443"].arn}']}, ['arn']),
+        ({"name": ['${each.value == "443" ? "tls-${each.value}" : each.value}']}, {"each.value": "443"}, {"name": ['${"443" == "443" ? "tls-443" : "443"}']}, ['name']),
+        ({"name": ["listener-${each.value}"]}, {"each.value": "443"}, {"name": ["listener-443"]}, ['name']),
+        ({"count": ['${contains([0, 1], count.index) ? 1 : 0}']}, {"count.index": 0}, {"count": ['${contains([0, 1], 0) ? 1 : 0}']}, ['count']),
+        ({"name": ['${format("bucket-%s", each.value)}']}, {"each.value": "my-each.value-1"}, {"name": ['${format("bucket-%s", "my-each.value-1")}']}, ['name']),
+        ({"cidr_blocks": [["${each.value}", "10.0.0.0/8"]]}, {"each.value": "0.0.0.0/0"}, {"cidr_blocks": [["0.0.0.0/0", "10.0.0.0/8"]]}, ['cidr_blocks']),
+        ({"cidr_blocks": [["${each.value.cidr}"]]}, {"each.value": {"cidr": "0.0.0.0/0", "port": 3306}}, {"cidr_blocks": [["0.0.0.0/0"]]}, ['cidr_blocks']),
+        ({"subnets": [["${aws_subnet.private[each.key].id}", "subnet-${each.key}"]]}, {"each.key": "a"}, {"subnets": [['${aws_subnet.private["a"].id}', "subnet-a"]]}, ['subnets']),
+        ({"ports": [["${count.index}", "${count.index + 1}"]]}, {"count.index": 0}, {"ports": [[0, "${0 + 1}"]]}, ['ports']),
+        ({"cidr_blocks": [["10.0.0.0/8"]]}, {"each.value": "0.0.0.0/0"}, {"cidr_blocks": [["10.0.0.0/8"]]}, []),
     ]
 )
 def test_update_attrs(attrs, k_v_to_change, expected_attrs, expected_res):
@@ -365,6 +381,40 @@ def test_foreach_module_with_more_than_two_resources(checkov_source_path):
     assert len([block for block in graph.vertices if block.block_type == 'module']) == 16
     assert len([block for block in graph.vertices if block.block_type == 'resource']) == 14
     assert len(tf_definitions.keys()) == 17
+
+
+def test_foreach_references_in_expressions():
+    graph, _ = build_and_get_graph_by_path('foreach_examples/foreach_references', render_var=True)
+    listeners = {
+        vertex.name: (vertex.attributes.get('protocol'), vertex.attributes.get('ssl_policy'), vertex.attributes.get('port'))
+        for vertex in graph.vertices
+        if vertex.block_type == 'resource' and vertex.name.startswith('aws_lb_listener.')
+    }
+
+    tls = (['TLS'], ['ELBSecurityPolicy-TLS13-1-2-2021-06'])
+    tcp = (['TCP'], ['None'])
+    assert listeners == {
+        'aws_lb_listener.compare["443"]': (*tls, ['443']),
+        'aws_lb_listener.compare["80"]': (*tcp, ['80']),
+        'aws_lb_listener.compare["8443"]': (*tcp, ['8443']),
+        'aws_lb_listener.contains["443"]': (*tls, ['443']),
+        'aws_lb_listener.contains["80"]': (*tcp, ['80']),
+        'aws_lb_listener.contains["8443"]': (*tls, ['8443']),
+    }
+
+
+def test_foreach_list_attribute():
+    graph, _ = build_and_get_graph_by_path('foreach_examples/foreach_references', render_var=True)
+    cidr_blocks = {
+        vertex.name: vertex.attributes.get('cidr_blocks')
+        for vertex in graph.vertices
+        if vertex.block_type == 'resource' and vertex.name.startswith('aws_security_group_rule.')
+    }
+
+    assert cidr_blocks == {
+        'aws_security_group_rule.mysql["0.0.0.0/0"]': [['0.0.0.0/0']],
+        'aws_security_group_rule.mysql["10.0.0.0/8"]': [['10.0.0.0/8']],
+    }
 
 
 @pytest.mark.parametrize(
