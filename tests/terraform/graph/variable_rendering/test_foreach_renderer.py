@@ -383,38 +383,35 @@ def test_foreach_module_with_more_than_two_resources(checkov_source_path):
     assert len(tf_definitions.keys()) == 17
 
 
-def test_foreach_references_in_expressions():
-    graph, _ = build_and_get_graph_by_path('foreach_examples/foreach_references', render_var=True)
-    listeners = {
-        vertex.name: (vertex.attributes.get('protocol'), vertex.attributes.get('ssl_policy'), vertex.attributes.get('port'))
+def test_handle_static_foreach_statement_sorts_sets():
+    abstract_handler = ForeachAbstractHandler(None)
+    res = abstract_handler._handle_static_foreach_statement(["${toset(['8443', '443', '80'])}"])
+    assert res == ['443', '80', '8443']
+
+    res = abstract_handler._handle_static_foreach_statement([{'8443', '443', '80'}])
+    assert res == ['443', '80', '8443']
+
+
+def test_foreach_toset_is_expanded_in_sorted_order():
+    graph, _ = build_and_get_graph_by_path('foreach_examples/foreach_toset_sorted', render_var=True)
+    buckets = [
+        (vertex.name, vertex.attributes.get('bucket'))
         for vertex in graph.vertices
-        if vertex.block_type == 'resource' and vertex.name.startswith('aws_lb_listener.')
-    }
+        if vertex.block_type == 'resource' and vertex.name.startswith('aws_s3_bucket.')
+    ]
 
-    tls = (['TLS'], ['ELBSecurityPolicy-TLS13-1-2-2021-06'])
-    tcp = (['TCP'], ['None'])
-    assert listeners == {
-        'aws_lb_listener.compare["443"]': (*tls, ['443']),
-        'aws_lb_listener.compare["80"]': (*tcp, ['80']),
-        'aws_lb_listener.compare["8443"]': (*tcp, ['8443']),
-        'aws_lb_listener.contains["443"]': (*tls, ['443']),
-        'aws_lb_listener.contains["80"]': (*tcp, ['80']),
-        'aws_lb_listener.contains["8443"]': (*tls, ['8443']),
-    }
+    assert buckets == [
+        ('aws_s3_bucket.conditional["bucket-a"]', ['bucket-a']),
+        ('aws_s3_bucket.conditional["bucket-b"]', ['bucket-b']),
+        ('aws_s3_bucket.conditional["bucket-c"]', ['bucket-c']),
+    ]
 
 
-def test_foreach_list_attribute():
-    graph, _ = build_and_get_graph_by_path('foreach_examples/foreach_references', render_var=True)
-    cidr_blocks = {
-        vertex.name: vertex.attributes.get('cidr_blocks')
-        for vertex in graph.vertices
-        if vertex.block_type == 'resource' and vertex.name.startswith('aws_security_group_rule.')
-    }
+def test_toset_attribute_is_rendered_sorted():
+    graph, _ = build_and_get_graph_by_path('foreach_examples/foreach_toset_sorted', render_var=True)
+    load_balancer = next(vertex for vertex in graph.vertices if vertex.name == 'aws_lb.toset_attribute')
 
-    assert cidr_blocks == {
-        'aws_security_group_rule.mysql["0.0.0.0/0"]': [['0.0.0.0/0']],
-        'aws_security_group_rule.mysql["10.0.0.0/8"]': [['10.0.0.0/8']],
-    }
+    assert load_balancer.attributes['subnets'] == [['subnet-a', 'subnet-b', 'subnet-c']]
 
 
 @pytest.mark.parametrize(

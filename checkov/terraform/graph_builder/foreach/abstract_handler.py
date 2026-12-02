@@ -203,7 +203,8 @@ class ForeachAbstractHandler:
             except ValueError:
                 pass
         if isinstance(evaluated_statement, set):
-            evaluated_statement = list(evaluated_statement)
+            # terraform iterates sets in lexical order; python set order varies between runs
+            evaluated_statement = sorted(evaluated_statement, key=str)
         if isinstance(evaluated_statement, (dict, list)) and all(isinstance(val, str) for val in evaluated_statement):
             return evaluated_statement
         return None
@@ -254,7 +255,7 @@ class ForeachAbstractHandler:
 
     @staticmethod
     def extract_from_list(val: Any) -> Any:
-        return val[0] if len(val) == 1 and isinstance(val[0], (str, int, list)) else val
+        return val[0] if len(val) == 1 and isinstance(val[0], (str, int, list, set)) else val
 
     @staticmethod
     def need_to_add_quotes(code: str, key: str) -> bool:

@@ -105,6 +105,17 @@ def sort(lst: List[str]) -> List[str]:
     return lst
 
 
+def toset(origin: Any) -> List[Any]:
+    # a python set iterates strings in a different order on every run, which leaks into rendered values and
+    # into the order for_each resources are created in. terraform iterates a set in sorted order.
+    unique = set(origin)
+    try:
+        return sorted(unique)
+    except TypeError:
+        # elements of different types can't be compared with each other
+        return sorted(unique, key=str)
+
+
 def merge(*args: Any) -> Dict[str, Any]:
     res: Dict[str, Any] = {}
     for d in args:
@@ -321,7 +332,7 @@ SAFE_EVAL_DICT["tobool"] = lambda arg: wrap_func(tobool, arg)
 SAFE_EVAL_DICT["tolist"] = lambda *args: list(*args)
 # SAFE_EVAL_DICT["tomap"] = lambda arg: wrap_func(tomap, str(arg))
 SAFE_EVAL_DICT["tonumber"] = lambda arg: arg if type(arg) in [int, float] else wrap_func(tonumber, arg)
-SAFE_EVAL_DICT["toset"] = lambda origin: set(origin)
+SAFE_EVAL_DICT["toset"] = toset
 SAFE_EVAL_DICT["tostring"] = lambda arg: arg if isinstance(arg, str) else wrap_func(tostring, str(arg))
 
 # encoding

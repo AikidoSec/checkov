@@ -314,6 +314,13 @@ class TestTerraformEvaluation(TestCase):
         expected = ['postgresql-tcp']
         self.assertEqual(expected, evaluate_terraform(input_str))
 
+    def test_toset(self):
+        # sorted and without duplicates, so the result doesn't depend on the order of a python set
+        self.assertEqual(['443', '80', '8443'], evaluate_terraform('toset(["8443", "80", "443", "80"])'))
+        self.assertEqual([2, 10, 30], evaluate_terraform('toset([30, 2, 10, 2])'))
+        self.assertEqual([1, 'a'], evaluate_terraform('toset(["a", 1])'))
+        self.assertEqual([], evaluate_terraform('toset([])'))
+
     # Adding as expected failure since we are building a baseline as of 22-12-2025.
     @pytest.mark.xfail(reason="Baseline as of 22-12-2025", strict=False)
     def test_condition2(self):
