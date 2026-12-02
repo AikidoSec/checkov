@@ -21,8 +21,7 @@ class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
             ),
         )
 
-    @staticmethod
-    def _values(value: Any) -> list[Any]:
+    def _values(self, value: Any) -> list[Any]:
         values = []
         pending = [value]
         while pending:
@@ -33,9 +32,8 @@ class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
                 values.append(item)
         return values
 
-    @staticmethod
-    def _scalar(conf: dict[str, Any], key: str) -> Any:
-        values = SecurityGroupUnrestrictedIngress3306._values(conf.get(key, []))
+    def _scalar(self, conf: dict[str, Any], key: str) -> Any:
+        values = self._values(conf.get(key, []))
         return values[0] if len(values) == 1 else None
 
     def scan_resource_conf(self, conf: dict[str, list[Any]]) -> CheckResult:

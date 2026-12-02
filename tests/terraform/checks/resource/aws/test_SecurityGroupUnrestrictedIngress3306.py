@@ -139,10 +139,11 @@ def test_unresolved_inline_ingress(ingress: list[Any]) -> None:
 
 
 def test_deeply_nested_values_preserve_order() -> None:
+    rule = SecurityGroupUnrestrictedIngress3306()
     nested: Any = "0.0.0.0/0"
     for _ in range(1500):
         nested = [nested]
-    assert SecurityGroupUnrestrictedIngress3306._values(["10.0.0.0/8", nested, []]) == [
+    assert rule._values(["10.0.0.0/8", nested, []]) == [
         "10.0.0.0/8", "0.0.0.0/0",
     ]
 
