@@ -5,7 +5,10 @@ import pytest
 
 from checkov.common.models.enums import CheckResult
 from checkov.runner_filter import RunnerFilter
-from checkov.terraform.checks.resource.aws.SecurityGroupUnrestrictedIngress3306 import SecurityGroupUnrestrictedIngress3306
+from checkov.terraform.checks.resource.aws.SecurityGroupUnrestrictedIngress3306 import (
+    MAX_NESTING,
+    SecurityGroupUnrestrictedIngress3306,
+)
 from checkov.terraform.runner import Runner
 
 
@@ -140,6 +143,15 @@ def test_inline_unknown_does_not_mask_public_rule() -> None:
 @pytest.mark.parametrize("ingress", [["var.rules"], [{"protocol": ["tcp"], "cidr_blocks": [["0.0.0.0/0"]]}]])
 def test_unresolved_inline_ingress(ingress: list[Any]) -> None:
     assert SecurityGroupUnrestrictedIngress3306().scan_resource_conf({"ingress": ingress}) == CheckResult.UNKNOWN
+
+
+@pytest.mark.parametrize("depth, expected", [(MAX_NESTING, CheckResult.FAILED), (MAX_NESTING + 1, CheckResult.UNKNOWN)])
+def test_nesting_limit(depth: int, expected: CheckResult) -> None:
+    cidr_blocks: Any = "0.0.0.0/0"
+    for _ in range(depth):
+        cidr_blocks = [cidr_blocks]
+    conf = {"type": ["ingress"], "protocol": ["tcp"], "from_port": [3306], "to_port": [3306], "cidr_blocks": cidr_blocks}
+    assert SecurityGroupUnrestrictedIngress3306().scan_resource_conf(conf) == expected
 
 
 def test_runner() -> None:

@@ -7,6 +7,7 @@ from checkov.common.util.ip_utils import is_unrestricted_cidr
 from checkov.common.util.type_forcers import force_int
 from checkov.terraform.checks.resource.base_resource_check import BaseResourceCheck
 
+MAX_NESTING = 100
 
 class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
     def __init__(self) -> None:
@@ -21,9 +22,10 @@ class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
             ),
         )
 
-    def _values(self, value: Any) -> list[Any]:
-        if isinstance(value, list):
-            return [v for item in value for v in self._values(item)]
+    def _values(self, value: Any, depth: int = 0) -> list[Any]:
+        # Lists nested deeper than MAX_NESTING are kept as one value, which the check treats as unresolved.
+        if isinstance(value, list) and depth < MAX_NESTING:
+            return [v for item in value for v in self._values(item, depth + 1)]
         return [value]
 
     def _scalar(self, conf: dict[str, Any], key: str) -> Any:
