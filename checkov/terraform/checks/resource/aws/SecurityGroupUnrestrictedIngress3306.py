@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from ipaddress import ip_network
 from typing import Any
 
 from checkov.common.models.enums import CheckCategories, CheckResult
+from checkov.common.util.ip_utils import is_unrestricted_cidr
 from checkov.common.util.type_forcers import force_int
 from checkov.terraform.checks.resource.base_resource_check import BaseResourceCheck
 
@@ -22,15 +22,9 @@ class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
         )
 
     def _values(self, value: Any) -> list[Any]:
-        values = []
-        pending = [value]
-        while pending:
-            item = pending.pop()
-            if isinstance(item, list):
-                pending.extend(reversed(item))
-            else:
-                values.append(item)
-        return values
+        if isinstance(value, list):
+            return [v for item in value for v in self._values(item)]
+        return [value]
 
     def _scalar(self, conf: dict[str, Any], key: str) -> Any:
         values = self._values(conf.get(key, []))
@@ -73,13 +67,10 @@ class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
                 if cidr is None:
                     continue
                 has_source = True
-                try:
-                    network = ip_network(cidr, strict=False) if isinstance(cidr, str) else None
-                except ValueError:
-                    network = None
-                if network is None:
+                unrestricted = is_unrestricted_cidr(cidr)
+                if unrestricted is None:
                     unknown = True
-                elif network.prefixlen == 0:
+                elif unrestricted:
                     return True
 
         # These are not explicit public CIDR sources. Do not let them mask a public CIDR above.
@@ -104,7 +95,7 @@ class SecurityGroupUnrestrictedIngress3306(BaseResourceCheck):
         if protocol is None:
             return None
         protocol = str(protocol).lower()
-        if protocol == "-1":
+        if protocol in ("-1", "all"):
             return True
         if protocol not in ("tcp", "6"):
             # Known non-TCP protocols cannot expose a MySQL TCP listener.

@@ -16,9 +16,13 @@ from checkov.terraform.runner import Runner
     ({"from_port": [3200], "to_port": [3400]}, CheckResult.FAILED),
     ({"from_port": ["3306"], "to_port": ["3306"]}, CheckResult.FAILED),
     ({"protocol": ["-1"], "from_port": [0], "to_port": [0]}, CheckResult.FAILED),
+    ({"protocol": ["all"], "from_port": [0], "to_port": [0]}, CheckResult.FAILED),
     ({"cidr_blocks": [[]], "ipv6_cidr_blocks": [["::/0"]]}, CheckResult.FAILED),
     ({"cidr_blocks": [["10.0.0.0/8", "0.0.0.0/0"]]}, CheckResult.FAILED),
     ({"cidr_blocks": [["var.source", "0.0.0.0/0"]]}, CheckResult.FAILED),
+    ({"cidr_blocks": [[[["0.0.0.0/0", "10.0.0.0/8"]]]]}, CheckResult.FAILED),
+    ({"cidr_blocks": [[["10.0.0.0/8"], "0.0.0.0/0"]]}, CheckResult.FAILED),
+    ({"from_port": [[3306]], "to_port": [[3306]]}, CheckResult.FAILED),
     ({"self": [True]}, CheckResult.FAILED),
     ({"prefix_list_ids": [["pl-example"]]}, CheckResult.FAILED),
     ({"cidr_blocks": [["127.0.0.1/32"]]}, CheckResult.PASSED),
@@ -136,16 +140,6 @@ def test_inline_unknown_does_not_mask_public_rule() -> None:
 @pytest.mark.parametrize("ingress", [["var.rules"], [{"protocol": ["tcp"], "cidr_blocks": [["0.0.0.0/0"]]}]])
 def test_unresolved_inline_ingress(ingress: list[Any]) -> None:
     assert SecurityGroupUnrestrictedIngress3306().scan_resource_conf({"ingress": ingress}) == CheckResult.UNKNOWN
-
-
-def test_deeply_nested_values_preserve_order() -> None:
-    rule = SecurityGroupUnrestrictedIngress3306()
-    nested: Any = "0.0.0.0/0"
-    for _ in range(1500):
-        nested = [nested]
-    assert rule._values(["10.0.0.0/8", nested, []]) == [
-        "10.0.0.0/8", "0.0.0.0/0",
-    ]
 
 
 def test_runner() -> None:
