@@ -20,6 +20,7 @@ DIRECTIVE_EXPR = re.compile(r"\%\{([^\}]*)\}")
 # exclude "']" one the right side of the compare via (?!']), this can happen with a base64 encoded string
 COMPARE_REGEX = re.compile(r"^(?P<a>.+?)\s*(?P<operator>==|!=|>=|>|<=|<|&&|\|\|)\s*(?P<b>(?!']).+)$")
 COMPARE_OPERATORS = (" == ", " != ", " < ", " <= ", " > ", " >= ", " && ", " || ")
+QUOTED_COMPARE_OPERAND_REGEX = re.compile(r'^"[^"]*"\s*(==|!=)')
 REMOVE_TRAILING_COMMAS = re.compile(r',(\s*[}\]])')
 
 CHECKOV_RENDER_MAX_LEN = force_int(os.getenv("CHECKOV_RENDER_MAX_LEN", "10000"))
@@ -255,7 +256,8 @@ def remove_interpolation(original_str: str, var_to_clean: Optional[str] = None, 
 
 
 def strip_double_quotes(input_str: str) -> str:
-    if input_str.startswith('"') and input_str.endswith('"'):
+    # `"a" == "b" ? "x" : "y"` starts and ends with a quote, but they belong to different string literals
+    if input_str.startswith('"') and input_str.endswith('"') and not QUOTED_COMPARE_OPERAND_REGEX.match(input_str):
         input_str = input_str[1:-1]
     return input_str
 

@@ -55,6 +55,8 @@ class TestTerraformEvaluation(TestCase):
             replace_string_value('${var.s == "x" ? var.s : "other"}', "var.s", "x"),
         )
         self.assertEqual("LRS", evaluate_terraform('${"x" == "x" ? "LRS" : "GRS"}'))
+        self.assertEqual("LRS", evaluate_terraform('${"x" == "x" ? "LRS" : "GRS"}', keep_interpolations=False))
+        self.assertEqual("GRS", evaluate_terraform('${"x" == "y" ? "LRS" : "GRS"}', keep_interpolations=False))
 
     def test_null_compare_rewrite_replaces_variable_reused_in_branch(self):
         rewritten = replace_null_compare_operands("${var.max_pods != None ? var.max_pods : 7}", "var.max_pods")
@@ -311,6 +313,13 @@ class TestTerraformEvaluation(TestCase):
         input_str = 'sort(compact(distinct(concat([\'postgresql-tcp\'],[],[\'\']))))'
         expected = ['postgresql-tcp']
         self.assertEqual(expected, evaluate_terraform(input_str))
+
+    def test_toset(self):
+        # sorted and without duplicates, so the result doesn't depend on the order of a python set
+        self.assertEqual(['443', '80', '8443'], evaluate_terraform('toset(["8443", "80", "443", "80"])'))
+        self.assertEqual([2, 10, 30], evaluate_terraform('toset([30, 2, 10, 2])'))
+        self.assertEqual([1, 'a'], evaluate_terraform('toset(["a", 1])'))
+        self.assertEqual([], evaluate_terraform('toset([])'))
 
     # Adding as expected failure since we are building a baseline as of 22-12-2025.
     @pytest.mark.xfail(reason="Baseline as of 22-12-2025", strict=False)
