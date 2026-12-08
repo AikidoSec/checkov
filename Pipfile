@@ -7,7 +7,7 @@ verify_ssl = true
 [packages]
 aiodns = {version = "==4.0.0"}
 aiohappyeyeballs = {version = "==2.6.1"}
-aiohttp = {version = "==3.14.3"}
+aiohttp = {version = "==3.14.4"}
 aiomultiprocess = {version = "==0.9.1"}
 aioresponses = {version = "==0.7.8"}
 aiosignal = {version = "==1.4.0"}
@@ -32,11 +32,11 @@ certifi = {version = "==2026.2.25"}
 cffi = {version = "==2.0.0"}
 cfgv = {version = "==3.5.0"}
 charset-normalizer = {version = "==3.4.5"}
-click = {version = "==8.3.1"}
+click = {version = "==8.3.3"}
 click-option-group = {version = "==0.5.9"}
 cloudsplaining = {version = "==0.8.2"}
 colorama = {version = "==0.4.6"}
-configargparse = {version = "==1.7.3"}
+configargparse = {version = "==1.7.6"}
 coverage = {version = "==5.5"}
 coverage-badge = {version = "==1.1.2"}
 cyclonedx-python-lib = {version = "==3.1.5"}
@@ -55,7 +55,7 @@ flake8-bugbear = {version = "==25.11.29"}
 freezegun = {version = "==1.5.5"}
 frozenlist = {version = "==1.8.0"}
 gitdb = {version = "==4.0.12"}
-gitpython = {version = "==3.2.0"}
+gitpython = {version = "==3.2.1"}
 h11 = {version = "==0.16.0"}
 httpcore = {version = "==1.0.9"}
 httpx = {version = "==0.28.1"}
