@@ -19,9 +19,12 @@ class TestKeyVaultEnablesFirewallRulesSettings(unittest.TestCase):
 
         passing_resources = {
             "Microsoft.KeyVault/vaults.pass",
+            "Microsoft.KeyVault/vaults.disabled-with-allow",
+            "Microsoft.KeyVault/vaults.disabled-without-acls",
         }
         failing_resources = {
             "Microsoft.KeyVault/vaults.fail",
+            "Microsoft.KeyVault/vaults.enabled-with-allow",
         }
 
         passed_check_resources = {c.resource for c in report.passed_checks}
