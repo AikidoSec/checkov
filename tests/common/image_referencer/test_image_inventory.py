@@ -61,6 +61,25 @@ def test_entry_relativizes_path_and_strips_resource_id_prefix() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "nginx",
+        "nginx:latest",
+        "rhel7/rhel-tools",
+        "registry.example:5000/team/app",
+        "registry.example:5000/team/app:v1",
+        f"nginx@sha256:{'a' * 64}",
+        f"nginx:v1@sha256:{'a' * 64}",
+        f"nginx@sha512:{'a' * 128}",
+    ],
+)
+def test_entry_preserves_image_reference(name: str) -> None:
+    image = Image(file_path="pod.yaml", name=name, start_line=1, end_line=5)
+
+    assert image_to_inventory_entry(image, "kubernetes", None)["name"] == name
+
+
 def test_entry_keeps_path_outside_root_and_without_root() -> None:
     image = Image(file_path="/elsewhere/pod.yaml", name="nginx", start_line=1, end_line=5, related_resource_id="x:Pod.default.p")
 

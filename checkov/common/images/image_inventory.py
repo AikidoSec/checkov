@@ -8,7 +8,9 @@ platform licence), so without a platform key the list is thrown away.
 Setting ``AIKIDO_IMAGES_OUTPUT=true`` makes the runner registry collect the
 images from every runner that supports it (kubernetes, helm, kustomize) and
 write them to ``results_images.json`` in the current working directory, next to
-checkov's default ``results.sarif``, without any platform lookups.
+checkov's default ``results.sarif``, without any platform lookups. References
+are reported without adding a default tag. If
+Kustomize requires Helm to render a chart, the build is retried with Helm enabled.
 
 File shape::
 

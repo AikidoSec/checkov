@@ -9,6 +9,7 @@ import re
 
 from collections import defaultdict
 from collections.abc import Iterable
+from functools import partial
 from pathlib import Path
 from typing import List, Dict, Any, Optional, cast, TYPE_CHECKING, Type
 
@@ -53,7 +54,12 @@ from checkov.secrets.consts import SECRET_VALIDATION_STATUSES
 from checkov.terraform.context_parsers.registry import parser_registry
 from checkov.terraform.parser import Parser
 from checkov.terraform.runner import Runner as tf_runner
-from checkov.kustomize.runner import filter_kubernetes_report_for_kustomize_dirs
+from checkov.helm.runner import Runner as helm_runner
+from checkov.kustomize.runner import (
+    Runner as kustomize_runner,
+    filter_kubernetes_report_for_kustomize_dirs,
+    find_kustomize_helm_chart_dirs,
+)
 
 if TYPE_CHECKING:
     from checkov.common.images.image_referencer import Image
@@ -140,10 +146,19 @@ class RunnerRegistry:
                 # This is the only runner, so raise a clear indication of failure
                 raise ModuleNotEnabledError(f'The framework "{runner_check_type}" is part of the "{self.licensing_integration.get_subscription_for_runner(runner_check_type).name}" module, which is not enabled in the platform')
         else:
+            inventory_enabled = image_inventory_enabled()
+            kustomize_chart_dirs: set[str] = set()
+
             def _parallel_run(
                 runner: _BaseRunner,
-            ) -> tuple[Report | list[Report], str | None, DiGraph | Graph | None, set[str] | None, dict[str, list[Image]]]:
-                report = runner.run(
+            ) -> tuple[
+                Report | list[Report], str | None, DiGraph | Graph | None, set[str] | None,
+                dict[str, list[Image]],
+            ]:
+                run = runner.run
+                if kustomize_chart_dirs and isinstance(runner, helm_runner):
+                    run = partial(runner.run, skip_chart_dirs=kustomize_chart_dirs)
+                report = run(
                     root_folder=root_folder,
                     external_checks_dir=external_checks_dir,
                     files=files,
@@ -160,8 +175,7 @@ class RunnerRegistry:
                     managed_dirs = getattr(runner, 'managed_directories', None)
 
                 # Aikido: runners execute in forked processes, so the inventory has to travel back with the result
-                images = {runner.check_type: runner.get_image_inventory()} if image_inventory_enabled() else {}
-
+                images = {runner.check_type: runner.get_image_inventory()} if inventory_enabled else {}
                 if runner.graph_manager:
                     return report, runner.check_type, runner.graph_manager.get_reader_endpoint(), managed_dirs, images
                 return report, None, None, managed_dirs, images
@@ -190,6 +204,12 @@ class RunnerRegistry:
                 level = logging.WARNING if frameworks_specified else logging.INFO
                 for runner in invalid_runners:
                     logging.log(level, f'The framework "{runner.check_type}" is part of the "{self.licensing_integration.get_subscription_for_runner(runner.check_type).name}" module, which is not enabled in the platform')
+
+            if (inventory_enabled and any(isinstance(runner, helm_runner) for runner in valid_runners)
+                    and any(isinstance(runner, kustomize_runner) for runner in valid_runners)):
+                kustomize_chart_dirs = find_kustomize_helm_chart_dirs(
+                    root_folder, files, self.runner_filter.excluded_paths
+                )
 
             parallel_runner_results = parallel_runner.run_function(func=_parallel_run, items=valid_runners,
                                                                    group_size=1)
