@@ -12,7 +12,7 @@ import subprocess  # nosec
 import tempfile
 
 import yaml
-from typing import Optional, Dict, Any, TextIO, TYPE_CHECKING
+from typing import Optional, Dict, Any, TextIO, TYPE_CHECKING, Iterator
 
 
 from checkov.common.graph.graph_builder import CustomAttributes
@@ -572,9 +572,13 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
                                                                 cwd=filePath).returncode
 
         command = [template_renderer_command, template_render_command_options]
+        inventory_enabled = image_inventory_enabled()
+        enable_helm = inventory_enabled and any(_iter_kustomize_helm_charts([filePath]))
+        if enable_helm:
+            command.append("--enable-helm")
         result = subprocess.run(command, cwd=filePath, capture_output=True)  # nosec
-        # A chart may be declared in a transitive base rather than in this kustomization.
-        if result.returncode and image_inventory_enabled() and b"must specify --enable-helm" in result.stderr:
+        # A remote base can declare charts that local discovery cannot see.
+        if inventory_enabled and not enable_helm and result.returncode and b"must specify --enable-helm" in result.stderr:
             result = subprocess.run([*command, "--enable-helm"], cwd=filePath, capture_output=True)  # nosec
 
         if self.checkov_allow_kustomize_file_edits and add_origin_annotations_return_code == 0:
@@ -951,12 +955,8 @@ def find_kustomize_directories(
     return filter_root_kustomize_directories(kustomize_directories, managed_directories)
 
 
-def find_kustomize_helm_chart_dirs(
-    root_folder: str | None, files: list[str] | None, excluded_paths: list[str]
-) -> set[str]:
-    pending = find_kustomize_directories(root_folder, files, excluded_paths)
+def _iter_kustomize_helm_charts(pending: list[str]) -> Iterator[tuple[str, str, dict[str, Any]]]:
     visited: set[str] = set()
-    chart_dirs: set[str] = set()
     while pending:
         directory = os.path.realpath(pending.pop())
         if directory in visited:
@@ -978,11 +978,19 @@ def find_kustomize_helm_chart_dirs(
             name = chart.get("name") if isinstance(chart, dict) else None
             if not isinstance(name, str) or not name:
                 continue
-            chart_dir = os.path.join(directory, chart_home, name)
-            chart_dirs.add(os.path.realpath(chart_dir))
-            if chart.get("repo") and chart.get("version"):
-                # Newer Kustomize versions keep downloaded charts under a versioned directory.
-                chart_dirs.add(os.path.realpath(os.path.join(directory, chart_home, f"{name}-{chart['version']}", name)))
+            yield os.path.join(directory, chart_home), name, chart
+
+
+def find_kustomize_helm_chart_dirs(
+    root_folder: str | None, files: list[str] | None, excluded_paths: list[str]
+) -> set[str]:
+    chart_dirs: set[str] = set()
+    targets = find_kustomize_directories(root_folder, files, excluded_paths)
+    for chart_home, name, chart in _iter_kustomize_helm_charts(targets):
+        chart_dirs.add(os.path.realpath(os.path.join(chart_home, name)))
+        if chart.get("repo") and chart.get("version"):
+            # Newer Kustomize versions keep downloaded charts under a versioned directory.
+            chart_dirs.add(os.path.realpath(os.path.join(chart_home, f"{name}-{chart['version']}", name)))
     return chart_dirs
 
 
