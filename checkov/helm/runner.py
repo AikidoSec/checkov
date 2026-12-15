@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from networkx import DiGraph
 
 
+
 class K8sHelmRunner(k8_runner):
     def __init__(
         self,
@@ -154,6 +155,7 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
                 return None
         return chart_meta
 
+
     def check_system_deps(self) -> str | None:
         # Ensure local system dependancies are available and of the correct version.
         # Returns framework names to skip if deps fail.
@@ -269,7 +271,7 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
                 logging.warning(
                     f"Error processing helm dependancies for {chart_name} at source dir: {chart_dir}. Working dir: {target_dir}. Error details: {str(e, 'utf-8')}")
 
-        helm_command_args = [helm_command, 'template', '--dependency-update', chart_dir]
+        helm_command_args = [helm_command, 'template', '--dependency-update', '--skip-tests', chart_dir]
         if runner_filter.var_files:
             for var in runner_filter.var_files:
                 helm_command_args.append("--values")
@@ -447,5 +449,9 @@ def find_chart_directories(root_folder: str | None, files: list[str] | None, exc
             filter_ignored_paths(root, f_names, excluded_paths)
             if 'Chart.yaml' in f_names:
                 chart_directories.append(root)
+                # Subcharts under charts/ are rendered as part of the parent chart (with its value overrides),
+                # so don't descend into them and render them again standalone.
+                if 'charts' in d_names:
+                    d_names.remove('charts')
 
     return chart_directories

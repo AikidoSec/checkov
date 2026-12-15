@@ -1,10 +1,12 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 from checkov.common.bridgecrew.severities import Severities, BcSeverities
 from checkov.common.output.report import CheckType
 from checkov.runner_filter import RunnerFilter
-from checkov.helm.runner import Runner
+from checkov.helm.runner import Runner, find_chart_directories
 from tests.helm.utils import helm_exists
 
 
@@ -69,6 +71,64 @@ class TestRunnerValid(unittest.TestCase):
         )
 
         self.assertEqual(len(report.failed_checks), 0)
+
+
+def _write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+
+
+def _pod(name: str, annotations: str = "") -> str:
+    return f"""apiVersion: v1
+kind: Pod
+metadata:
+  name: {name}
+{annotations}spec:
+  containers:
+    - name: c
+      image: nginx
+"""
+
+
+def _make_wrapper_chart(root: Path) -> None:
+    _write(root / "wrapper" / "Chart.yaml", "apiVersion: v2\nname: wrapper\nversion: 0.1.0\n")
+    _write(root / "wrapper" / "templates" / "pod.yaml", _pod("workload"))
+    _write(
+        root / "wrapper" / "templates" / "tests" / "test-pod.yaml",
+        _pod("test-pod", '  annotations:\n    "helm.sh/hook": test\n'),
+    )
+    _write(
+        root / "wrapper" / "templates" / "hooks" / "pre-install.yaml",
+        _pod("hook-pod", '  annotations:\n    "helm.sh/hook": pre-install\n'),
+    )
+    sub = root / "wrapper" / "charts" / "sub"
+    _write(sub / "Chart.yaml", "apiVersion: v2\nname: sub\nversion: 0.1.0\n")
+    _write(sub / "values.yaml", "podName: sub-default\n")
+    _write(sub / "templates" / "pod.yaml", _pod("{{ .Values.podName }}"))
+    _write(root / "wrapper" / "values.yaml", "sub:\n  podName: sub-overridden\n")
+
+
+class TestChartDiscoveryAndRendering(unittest.TestCase):
+    def test_find_chart_directories_skips_vendored_subcharts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_wrapper_chart(root)
+            _write(root / "standalone" / "Chart.yaml", "apiVersion: v2\nname: standalone\nversion: 0.1.0\n")
+
+            chart_dirs = find_chart_directories(str(root), None, [])
+
+            self.assertCountEqual(chart_dirs, [str(root / "wrapper"), str(root / "standalone")])
+
+    @unittest.skipIf(not helm_exists(), "helm not installed")
+    def test_render_excludes_tests_and_standalone_subchart_but_keeps_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_wrapper_chart(root)
+
+            report = Runner().run(root_folder=str(root), runner_filter=RunnerFilter(framework=["helm"]))
+
+            resource_names = {resource.rsplit(".", 1)[-1] for resource in report.resources}
+            self.assertEqual(resource_names, {"workload", "hook-pod", "sub-overridden"})
 
 
 if __name__ == "__main__":

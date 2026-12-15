@@ -70,7 +70,7 @@ class TestRendererScenarios(TestCase):
         self.go("tonumber_function", {"INVALID": ['tonumber("no")']})
 
     def test_toset_function(self):
-        self.go("toset_function", {"VAR": [{'c', 'b', 'a'}]})
+        self.go("toset_function")
 
     def test_tostring_function(self):
         self.go("tostring_function", {"INVALID_ARRAY": ['tostring([])']})
