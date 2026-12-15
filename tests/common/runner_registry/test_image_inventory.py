@@ -89,9 +89,9 @@ def test_helm_and_kubernetes_parallel_runners_write_merged_inventory(tmp_path: P
 
 
 @pytest.mark.skipif(not helm_exists() or not kustomize_exists(), reason="helm and kustomize required")
-@pytest.mark.parametrize("scan_base", [False, True])
+@pytest.mark.parametrize("scan_target", ["repo", "base", "relative_file"])
 def test_kustomize_inventory_applies_tag_override_to_helm_base(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, scan_base: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, scan_target: str
 ) -> None:
     repo = tmp_path / "repo"
     base = repo / "base"
@@ -102,7 +102,7 @@ def test_kustomize_inventory_applies_tag_override_to_helm_base(
     (overlay / "kustomization.yaml").write_text(
         "resources:\n- ../../base\nnamePrefix: prod-\nimages:\n- name: nginx\n  newTag: 1.27.5\n"
     )
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(repo if scan_target == "relative_file" else tmp_path)
     monkeypatch.setenv(AIKIDO_IMAGES_OUTPUT_ENV, "true")
 
     # Exercise real rendering and inventory without requiring a multiprocessing manager socket.
@@ -110,12 +110,17 @@ def test_kustomize_inventory_applies_tag_override_to_helm_base(
     runner = kustomize_runner()
     runner.templateRendererCommand = "kustomize"
     registry = RunnerRegistry(banner, RunnerFilter(framework=[CheckType.KUSTOMIZE]), runner)
-    registry.run(root_folder=str(base if scan_base else repo))
+    if scan_target == "relative_file":
+        registry.run(root_folder=None, files=["base/kustomization.yaml"])
+        expected = ("base/kustomization.yaml", "nginx:1.16.0")
+    elif scan_target == "base":
+        registry.run(root_folder=str(base))
+        expected = ("kustomization.yaml", "nginx:1.16.0")
+    else:
+        registry.run(root_folder=str(repo))
+        expected = ("overlays/prod/kustomization.yaml", "nginx:1.27.5")
 
-    expected = ("kustomization.yaml", "nginx:1.16.0") if scan_base else (
-        "overlays/prod/kustomization.yaml", "nginx:1.27.5"
-    )
-    assert {(e["framework"], e["file_path"], e["name"]) for e in _read_inventory(tmp_path)} == {
+    assert {(e["framework"], e["file_path"], e["name"]) for e in _read_inventory(Path.cwd())} == {
         (CheckType.KUSTOMIZE, *expected),
     }
 

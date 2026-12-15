@@ -605,10 +605,9 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
                 env_or_base_path_prefix = f"{most_significant_base_path}/{kustomize_processed_folder_and_meta[file_path]['overlay_name']}"
 
         elif kustomize_processed_folder_and_meta[file_path].get('type') == "base":
-            # Validated base last three parents as a path
-            base_path_parts = pathlib.Path(kustomize_processed_folder_and_meta[file_path]['filePath']).parts
-            most_significant_base_path = f"/{base_path_parts[-4]}/{base_path_parts[-3]}/{base_path_parts[-2]}"
-            env_or_base_path_prefix = most_significant_base_path
+            # Use up to three parent directories, excluding the filesystem root.
+            base_dir = pathlib.Path(os.path.abspath(kustomize_processed_folder_and_meta[file_path]['filePath'])).parent
+            env_or_base_path_prefix = ''.join(f"/{part}" for part in base_dir.parts[-3:] if part != base_dir.anchor)
 
         return env_or_base_path_prefix
 
