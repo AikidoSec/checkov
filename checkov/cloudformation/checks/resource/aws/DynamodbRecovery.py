@@ -1,5 +1,6 @@
-from checkov.common.models.enums import CheckCategories
+from checkov.common.models.enums import CheckCategories, CheckResult
 from checkov.cloudformation.checks.resource.base_resource_value_check import BaseResourceValueCheck
+from checkov.cloudformation.parser.cfn_keywords import ConditionFunctions
 
 
 class DynamodbRecovery(BaseResourceValueCheck):
@@ -12,6 +13,19 @@ class DynamodbRecovery(BaseResourceValueCheck):
 
     def get_inspected_key(self):
         return 'Properties/PointInTimeRecoverySpecification/PointInTimeRecoveryEnabled'
+
+    def scan_resource_conf(self, conf):
+        properties = conf.get('Properties')
+        recovery = properties.get('PointInTimeRecoverySpecification') if isinstance(properties, dict) else None
+        enabled = recovery.get('PointInTimeRecoveryEnabled') if isinstance(recovery, dict) else None
+        if isinstance(enabled, dict) and ConditionFunctions.IF in enabled:
+            branches = enabled[ConditionFunctions.IF]
+            if isinstance(branches, list) and len(branches) == 3 and all(
+                value is False or (isinstance(value, str) and value.lower() == 'false') for value in branches[1:]
+            ):
+                return CheckResult.FAILED
+            return CheckResult.PASSED
+        return super().scan_resource_conf(conf)
 
 
 check = DynamodbRecovery()

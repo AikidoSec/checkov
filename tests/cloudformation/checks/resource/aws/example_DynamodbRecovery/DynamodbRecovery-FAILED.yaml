@@ -1,5 +1,12 @@
 AWSTemplateFormatVersion: "2010-09-09"
+Conditions:
+  Foo: !Equals [foo, bar]
 Resources: 
+  BazTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [Foo, false, false]
   myDynamoDBTable: 
     Type: AWS::DynamoDB::Table
     Properties: 
