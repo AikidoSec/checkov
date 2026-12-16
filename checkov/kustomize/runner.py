@@ -12,11 +12,12 @@ import subprocess  # nosec
 import tempfile
 
 import yaml
-from typing import Optional, Dict, Any, TextIO, TYPE_CHECKING
+from typing import Optional, Dict, Any, TextIO, TYPE_CHECKING, Iterator
 
 
 from checkov.common.graph.graph_builder import CustomAttributes
 from checkov.common.graph.graph_builder.consts import GraphSource
+from checkov.common.images.image_inventory import image_inventory_enabled
 from checkov.common.images.image_referencer import Image
 from checkov.common.output.record import Record
 from checkov.common.output.report import Report
@@ -396,6 +397,7 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
             return []
         return self.k8s_runner.get_image_inventory()
 
+
     def get_kustomize_metadata(self) -> dict[str, dict[str, Any]]:
         return {'kustomizeMetadata': self.kustomizeProcessedFolderAndMeta,
                 'kustomizeFileMappings': self.kustomizeFileMappings}
@@ -442,6 +444,9 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
             logging.debug(f"Kustomization contains bases: section. Likley an overlay/env. {kustomization_path}")
             metadata['type'] = "overlay"
             metadata['referenced_bases'] = file_content['bases']
+
+        elif file_content.get('helmCharts'):
+            metadata['type'] = "base"
 
         metadata['fileContent'] = file_content
         metadata['filePath'] = f"{kustomization_path}"
@@ -566,18 +571,28 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
             add_origin_annotations_return_code = subprocess.run(add_origin_annotations_command.split(' '),  # nosec
                                                                 cwd=filePath).returncode
 
-        full_command = f'{template_renderer_command} {template_render_command_options}'
-        proc = subprocess.Popen(full_command.split(' '), cwd=filePath, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # nosec
-        output, _ = proc.communicate()
+        command = [template_renderer_command, template_render_command_options]
+        inventory_enabled = image_inventory_enabled()
+        enable_helm = inventory_enabled and any(_iter_kustomize_helm_charts([filePath]))
+        if enable_helm:
+            command.append("--enable-helm")
+        result = subprocess.run(command, cwd=filePath, capture_output=True)  # nosec
+        # A remote base can declare charts that local discovery cannot see.
+        if inventory_enabled and not enable_helm and result.returncode and b"must specify --enable-helm" in result.stderr:
+            result = subprocess.run([*command, "--enable-helm"], cwd=filePath, capture_output=True)  # nosec
 
         if self.checkov_allow_kustomize_file_edits and add_origin_annotations_return_code == 0:
             # If the return code is not 0, we didn't add the new buildmetadata field, so we shouldn't remove it
             remove_origin_annotaions = 'kustomize edit remove buildmetadata originAnnotations'
             subprocess.run(remove_origin_annotaions.split(' '), cwd=filePath)  # nosec
 
+        if result.returncode:
+            logging.warning(f"Kustomize build failed in {filePath}: {result.stderr.decode(errors='replace').strip()}")
+            return None
+
         logging.info(
-            f"Ran kubectl to build Kustomize output. DIR: {filePath}. TYPE: {source_type}.")
-        return output
+            f"Ran {template_renderer_command} to build Kustomize output. DIR: {filePath}. TYPE: {source_type}.")
+        return result.stdout
 
     @staticmethod
     def _get_env_or_base_path_prefix(
@@ -594,10 +609,9 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
                 env_or_base_path_prefix = f"{most_significant_base_path}/{kustomize_processed_folder_and_meta[file_path]['overlay_name']}"
 
         elif kustomize_processed_folder_and_meta[file_path].get('type') == "base":
-            # Validated base last three parents as a path
-            base_path_parts = pathlib.Path(kustomize_processed_folder_and_meta[file_path]['filePath']).parts
-            most_significant_base_path = f"/{base_path_parts[-4]}/{base_path_parts[-3]}/{base_path_parts[-2]}"
-            env_or_base_path_prefix = most_significant_base_path
+            # Use up to three parent directories, excluding the filesystem root.
+            base_dir = pathlib.Path(os.path.abspath(kustomize_processed_folder_and_meta[file_path]['filePath'])).parent
+            env_or_base_path_prefix = ''.join(f"/{part}" for part in base_dir.parts[-3:] if part != base_dir.anchor)
 
         return env_or_base_path_prefix
 
@@ -658,6 +672,12 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
         self, root_folder: str | None, files: list[str] | None, runner_filter: RunnerFilter
     ) -> None:
         self.managed_directories = set()
+        self.kustomizeFileMappings.clear()
+        self.kustomizeProcessedFolderAndMeta.clear()
+        self.potentialBases.clear()
+        self.potentialOverlays.clear()
+        self.k8s_runner = None
+        self.graph_manager = None
         kustomize_dirs = find_kustomize_directories(
             root_folder, files, runner_filter.excluded_paths, self.managed_directories
         )
@@ -933,6 +953,45 @@ def find_kustomize_directories(
 
     kustomize_directories = filter_path_nested_kustomize_directories(kustomize_directories)
     return filter_root_kustomize_directories(kustomize_directories, managed_directories)
+
+
+def _iter_kustomize_helm_charts(pending: list[str]) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    visited: set[str] = set()
+    while pending:
+        directory = os.path.realpath(pending.pop())
+        if directory in visited:
+            continue
+        visited.add(directory)
+        config = _load_kustomization_content(directory)
+        if not config:
+            continue
+        pending.extend(os.path.join(directory, ref) for ref in _kustomization_directory_refs(config))
+
+        globals_config = config.get("helmGlobals")
+        chart_home = globals_config.get("chartHome") if isinstance(globals_config, dict) else None
+        if not isinstance(chart_home, str) or not chart_home:
+            chart_home = "charts"
+        charts = config.get("helmCharts")
+        if not isinstance(charts, list):
+            continue
+        for chart in charts:
+            name = chart.get("name") if isinstance(chart, dict) else None
+            if not isinstance(name, str) or not name:
+                continue
+            yield os.path.join(directory, chart_home), name, chart
+
+
+def find_kustomize_helm_chart_dirs(
+    root_folder: str | None, files: list[str] | None, excluded_paths: list[str]
+) -> set[str]:
+    chart_dirs: set[str] = set()
+    targets = find_kustomize_directories(root_folder, files, excluded_paths)
+    for chart_home, name, chart in _iter_kustomize_helm_charts(targets):
+        chart_dirs.add(os.path.realpath(os.path.join(chart_home, name)))
+        if chart.get("repo") and chart.get("version"):
+            # Newer Kustomize versions keep downloaded charts under a versioned directory.
+            chart_dirs.add(os.path.realpath(os.path.join(chart_home, f"{name}-{chart['version']}", name)))
+    return chart_dirs
 
 
 def is_path_under_kustomize_dir(file_path: str, kustomize_dirs: set[str]) -> bool:
