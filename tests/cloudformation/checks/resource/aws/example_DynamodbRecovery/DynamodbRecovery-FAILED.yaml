@@ -1,7 +1,13 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Conditions:
   Foo: !Equals [foo, bar]
+  Bar: !Equals [bar, baz]
 Resources: 
+  QuxTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: !If [Foo, !If [Bar, false, false], false]
   BazTable:
     Type: AWS::DynamoDB::Table
     Properties:

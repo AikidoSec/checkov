@@ -17,6 +17,7 @@ class TestDynamodbRecovery(unittest.TestCase):
     def test_conditional_recovery_passes(self):
         report = self._run_example('DynamodbRecovery-PASSED.yaml')
         self.assertIn('AWS::DynamoDB::Table.FooTable', [record.resource for record in report.passed_checks])
+        self.assertIn('AWS::DynamoDB::Table.QuxTable', [record.resource for record in report.passed_checks])
 
     def test_enabled_recovery_passes(self):
         conf = {'Properties': {'PointInTimeRecoverySpecification': {'PointInTimeRecoveryEnabled': True}}}
@@ -25,13 +26,26 @@ class TestDynamodbRecovery(unittest.TestCase):
     def test_disabled_recovery_fails(self):
         report = self._run_example('DynamodbRecovery-FAILED.yaml')
         self.assertCountEqual([record.resource for record in report.failed_checks], [
-            'AWS::DynamoDB::Table.myDynamoDBTable', 'AWS::DynamoDB::Table.BazTable'
+            'AWS::DynamoDB::Table.myDynamoDBTable', 'AWS::DynamoDB::Table.BazTable',
+            'AWS::DynamoDB::Table.QuxTable'
         ])
 
         conf = {'Properties': {'PointInTimeRecoverySpecification': {
             'PointInTimeRecoveryEnabled': {'Fn::If': ['Foo', 'false', 'False']}
         }}}
         self.assertEqual(check.scan_resource_conf(conf), CheckResult.FAILED)
+
+    def test_nested_conditional_recovery(self):
+        cases = [
+            ({'Fn::If': ['Foo', {'Fn::If': ['Bar', False, 'false']}, False]}, CheckResult.FAILED),
+            ({'Fn::If': ['Foo', False, {'Fn::If': ['Bar', False, False]}]}, CheckResult.FAILED),
+            ({'Fn::If': ['Foo', {'Fn::If': ['Bar', False, True]}, False]}, CheckResult.PASSED),
+            ({'Fn::If': ['Foo', False, {'Fn::If': ['Bar', False, {'Ref': 'Baz'}]}]}, CheckResult.PASSED),
+        ]
+        for enabled, expected in cases:
+            with self.subTest(enabled=enabled):
+                conf = {'Properties': {'PointInTimeRecoverySpecification': {'PointInTimeRecoveryEnabled': enabled}}}
+                self.assertEqual(check.scan_resource_conf(conf), expected)
 
     def test_summary(self):
         runner = Runner()
@@ -41,8 +55,8 @@ class TestDynamodbRecovery(unittest.TestCase):
         report = runner.run(root_folder=test_files_dir,runner_filter=RunnerFilter(checks=[check.id]))
         summary = report.get_summary()
 
-        self.assertEqual(summary['passed'], 2)
-        self.assertEqual(summary['failed'], 3)
+        self.assertEqual(summary['passed'], 3)
+        self.assertEqual(summary['failed'], 4)
         self.assertEqual(summary['skipped'], 0)
         self.assertEqual(summary['parsing_errors'], 0)
 
