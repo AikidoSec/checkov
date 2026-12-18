@@ -8,6 +8,25 @@ from checkov.common.models.enums import CheckResult
 
 class TestKeyVaultEnablesFirewallRulesSettings(unittest.TestCase):
 
+    def test_public_network_access_override(self):
+        cases = (
+            ("false", None, CheckResult.PASSED),
+            ("false", "Allow", CheckResult.PASSED),
+            ("true", "Allow", CheckResult.FAILED),
+            ("true", "Deny", CheckResult.PASSED),
+        )
+        for public_access, default_action, expected in cases:
+            with self.subTest(public_access=public_access, default_action=default_action):
+                network_acls = f'network_acls {{ default_action = "{default_action}" }}' if default_action else ""
+                hcl_res = hcl2.loads(f'''
+                    resource "azurerm_key_vault" "example" {{
+                        public_network_access_enabled = {public_access}
+                        {network_acls}
+                    }}
+                ''')
+                resource_conf = hcl_res["resource"][0]["azurerm_key_vault"]["example"]
+                self.assertEqual(expected, check.scan_resource_conf(conf=resource_conf))
+
     def test_failure_missing(self):
         hcl_res = hcl2.loads("""
                 resource "azurerm_key_vault" "example" {
