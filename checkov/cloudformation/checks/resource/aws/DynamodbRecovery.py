@@ -14,12 +14,11 @@ class DynamodbRecovery(BaseResourceValueCheck):
     def get_inspected_key(self):
         return 'Properties/PointInTimeRecoverySpecification/PointInTimeRecoveryEnabled'
 
-    @staticmethod
-    def _all_false(value):
+    def _all_false(self, value):
         if isinstance(value, dict) and ConditionFunctions.IF in value:
             branches = value[ConditionFunctions.IF]
             return isinstance(branches, list) and len(branches) == 3 and all(
-                DynamodbRecovery._all_false(branch) for branch in branches[1:]
+                self._all_false(branch) for branch in branches[1:]
             )
         return value is False or (isinstance(value, str) and value.lower() == 'false')
 
