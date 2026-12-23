@@ -82,6 +82,27 @@ def get_abs_path(root_folder: str | None, file_path: str) -> str:
     return os.path.abspath(path_to_convert)
 
 
+def is_nonroot_base_image(from_value: str) -> bool:
+    """Returns True if the FROM value references an image, which runs as a non-root user by default
+
+    E.g. the nonroot variants of the distroless images, like "gcr.io/distroless/python3-debian13:nonroot",
+    are tagged with "nonroot" and use the user 65532 as the default user.
+    """
+
+    # drop flags, like "--platform=$BUILDPLATFORM", and build stage aliases and keep the image reference
+    parts = [part for part in from_value.split() if not part.startswith("--")]
+    if not parts:
+        return False
+
+    image = parts[0]
+    # the tag is the part after the last colon within the last path segment, which also
+    # handles registries with a port, e.g. "registry:5000/app:nonroot"
+    last_segment = image.rpartition("/")[-1]
+    tag = last_segment.rpartition(":")[-1] if ":" in last_segment else ""
+
+    return "nonroot" in tag
+
+
 def build_definitions_context(
     definitions: dict[str, dict[str, list[_Instruction]]],
     definitions_raw: dict[str, list[str]]

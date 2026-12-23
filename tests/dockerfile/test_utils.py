@@ -3,7 +3,7 @@ from pathlib import Path
 
 from checkov.common.util.dockerfile import is_dockerfile
 from checkov.dockerfile.graph_builder.graph_components.resource_types import ResourceType
-from checkov.dockerfile.utils import get_files_definitions, build_definitions_context
+from checkov.dockerfile.utils import get_files_definitions, build_definitions_context, is_nonroot_base_image
 
 VALID_DOCKERFILE_NAMES = [
     "Dockerfile",
@@ -31,6 +31,29 @@ INVALID_DOCKERFILE_NAMES = [
 def test_is_dockerfile():
     assert all(is_dockerfile(curr_name) for curr_name in VALID_DOCKERFILE_NAMES)
     assert all(not is_dockerfile(curr_name) for curr_name in INVALID_DOCKERFILE_NAMES)
+
+
+def test_is_nonroot_base_image():
+    nonroot_images = [
+        "gcr.io/distroless/python3-debian13:nonroot",
+        "distroless/nodejs20-debian12:nonroot",
+        "ghcr.io/my-org/my-image:nonroot",
+        "registry.example.com:5000/app:nonroot",
+        "python:3.12-nonroot",
+        "--platform=$BUILDPLATFORM gcr.io/distroless/python3-debian13:nonroot AS runtime",
+    ]
+    other_images = [
+        "python:3.12",
+        "gcr.io/distroless/python3-debian13:latest",
+        "registry.example.com:5000/app",
+        "base",
+        "base AS builder",
+        "scratch",
+        "--platform=$BUILDPLATFORM golang:alpine AS build",
+    ]
+
+    assert all(is_nonroot_base_image(image) for image in nonroot_images)
+    assert all(not is_nonroot_base_image(image) for image in other_images)
 
 
 def test_build_definitions_context():
