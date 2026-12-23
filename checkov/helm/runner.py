@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from networkx import DiGraph
 
 
-
 class K8sHelmRunner(k8_runner):
     def __init__(
         self,
@@ -154,7 +153,6 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
                 logging.info(f"Failed to load chart metadata from {chart_path}/Chart.yaml.", exc_info=True)
                 return None
         return chart_meta
-
 
     def check_system_deps(self) -> str | None:
         # Ensure local system dependancies are available and of the correct version.
@@ -357,12 +355,15 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
         return processed_chart_dir_and_meta
 
     def convert_helm_to_k8s(
-        self, root_folder: str | None, files: list[str] | None, runner_filter: RunnerFilter
+        self, root_folder: str | None, files: list[str] | None, runner_filter: RunnerFilter,
+        *, skip_chart_dirs: set[str] | None = None,
     ) -> list[tuple[Any, dict[str, Any]]]:
         self.root_folder = root_folder or ""
         self.runner_filter = runner_filter
         self.target_folder_path = tempfile.mkdtemp()
         chart_dir_and_meta = Runner._get_chart_dir_and_meta(self.root_folder, files, runner_filter)
+        if skip_chart_dirs:
+            chart_dir_and_meta = [item for item in chart_dir_and_meta if os.path.realpath(item[0]) not in skip_chart_dirs]
 
         list(
             parallel_runner.run_function(
@@ -384,7 +385,8 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
         external_checks_dir: list[str] | None = None,
         files: list[str] | None = None,
         runner_filter: RunnerFilter | None = None,
-        collect_skip_comments: bool = True
+        collect_skip_comments: bool = True,
+        *, skip_chart_dirs: set[str] | None = None,
     ) -> Report | list[Report]:
         runner_filter = runner_filter or RunnerFilter()
         if not runner_filter.show_progress_bar:
@@ -392,7 +394,7 @@ class Runner(BaseRunner["KubernetesGraphManager"]):
 
         k8s_runner = K8sHelmRunner()
         self.k8s_runner = k8s_runner
-        k8s_runner.chart_dir_and_meta = self.convert_helm_to_k8s(root_folder, files, runner_filter)
+        k8s_runner.chart_dir_and_meta = self.convert_helm_to_k8s(root_folder, files, runner_filter, skip_chart_dirs=skip_chart_dirs)
         k8s_runner.original_root_dir = str(root_folder)
         k8s_runner.tmp_root_dir = self.get_k8s_target_folder_path()
         report = k8s_runner.run(self.get_k8s_target_folder_path(), external_checks_dir=external_checks_dir, runner_filter=runner_filter)
@@ -449,8 +451,8 @@ def find_chart_directories(root_folder: str | None, files: list[str] | None, exc
             filter_ignored_paths(root, f_names, excluded_paths)
             if 'Chart.yaml' in f_names:
                 chart_directories.append(root)
-                # Subcharts under charts/ are rendered as part of the parent chart (with its value overrides),
-                # so don't descend into them and render them again standalone.
+                # Subcharts under charts/ are only scanned as part of the parent chart's render (with its value
+                # overrides), never standalone. If the parent can't be parsed or rendered, they aren't scanned either.
                 if 'charts' in d_names:
                     d_names.remove('charts')
 

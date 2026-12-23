@@ -108,6 +108,21 @@ def _make_wrapper_chart(root: Path) -> None:
     _write(root / "wrapper" / "values.yaml", "sub:\n  podName: sub-overridden\n")
 
 
+def _add_nested_subchart(root: Path) -> None:
+    # wrapper/charts/sub/charts/inner, with a value set by both sub and wrapper
+    inner = root / "wrapper" / "charts" / "sub" / "charts" / "inner"
+    _write(inner / "Chart.yaml", "apiVersion: v2\nname: inner\nversion: 0.1.0\n")
+    _write(inner / "values.yaml", "podName: inner-default\n")
+    _write(inner / "templates" / "pod.yaml", _pod("{{ .Values.podName }}"))
+    _write(root / "wrapper" / "charts" / "sub" / "values.yaml", "podName: sub-default\ninner:\n  podName: inner-from-sub\n")
+    _write(root / "wrapper" / "values.yaml", "sub:\n  podName: sub-overridden\n  inner:\n    podName: inner-overridden\n")
+
+
+def _rendered_resource_names(root: Path) -> set[str]:
+    report = Runner().run(root_folder=str(root), runner_filter=RunnerFilter(framework=["helm"]))
+    return {resource.rsplit(".", 1)[-1] for resource in report.resources}
+
+
 class TestChartDiscoveryAndRendering(unittest.TestCase):
     def test_find_chart_directories_skips_vendored_subcharts(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -119,16 +134,55 @@ class TestChartDiscoveryAndRendering(unittest.TestCase):
 
             self.assertCountEqual(chart_dirs, [str(root / "wrapper"), str(root / "standalone")])
 
+    def test_find_chart_directories_keeps_charts_folder_without_parent_chart(self):
+        # a monorepo layout like repo/charts/<app> isn't a subchart folder, since repo/ has no Chart.yaml
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root / "charts" / "app1" / "Chart.yaml", "apiVersion: v2\nname: app1\nversion: 0.1.0\n")
+            _write(root / "charts" / "app2" / "Chart.yaml", "apiVersion: v2\nname: app2\nversion: 0.1.0\n")
+
+            chart_dirs = find_chart_directories(str(root), None, [])
+
+            self.assertCountEqual(chart_dirs, [str(root / "charts" / "app1"), str(root / "charts" / "app2")])
+
     @unittest.skipIf(not helm_exists(), "helm not installed")
     def test_render_excludes_tests_and_standalone_subchart_but_keeps_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _make_wrapper_chart(root)
 
-            report = Runner().run(root_folder=str(root), runner_filter=RunnerFilter(framework=["helm"]))
+            self.assertEqual(_rendered_resource_names(root), {"workload", "hook-pod", "sub-overridden"})
 
-            resource_names = {resource.rsplit(".", 1)[-1] for resource in report.resources}
-            self.assertEqual(resource_names, {"workload", "hook-pod", "sub-overridden"})
+    @unittest.skipIf(not helm_exists(), "helm not installed")
+    def test_subchart_not_rendered_standalone_when_parent_chart_yaml_is_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_wrapper_chart(root)
+            _write(root / "wrapper" / "Chart.yaml", "name: [unclosed\n")
+
+            self.assertEqual(_rendered_resource_names(root), set())
+
+    @unittest.skipIf(not helm_exists(), "helm not installed")
+    def test_subchart_not_rendered_standalone_when_parent_render_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_wrapper_chart(root)
+            _write(root / "wrapper" / "templates" / "broken.yaml", '{{ fail "boom" }}\n')
+
+            self.assertEqual(_rendered_resource_names(root), set())
+
+    @unittest.skipIf(not helm_exists(), "helm not installed")
+    def test_nested_subcharts_rendered_once_through_top_level_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_wrapper_chart(root)
+            _add_nested_subchart(root)
+
+            self.assertEqual(
+                _rendered_resource_names(root), {"workload", "hook-pod", "sub-overridden", "inner-overridden"}
+            )
+
+
 
 
 if __name__ == "__main__":
