@@ -7,14 +7,14 @@ verify_ssl = true
 [packages]
 aiodns = {version = "==4.0.0"}
 aiohappyeyeballs = {version = "==2.6.1"}
-aiohttp = {version = "==3.14.3"}
+aiohttp = {version = "==3.14.4"}
 aiomultiprocess = {version = "==0.9.1"}
 aioresponses = {version = "==0.7.8"}
 aiosignal = {version = "==1.4.0"}
 annotated-types = {version = "==0.7.0"}
 anyio = {version = "==4.14.2"}
 argcomplete = {version = "==3.6.3"}
-asteval = {version = "==1.0.6"}
+asteval = {version = "==1.0.9"}
 attrs = {version = "==25.4.0"}
 bandit = {version = "==1.9.4"}
 bc-detect-secrets = {version = "==1.4.29"}
@@ -55,7 +55,7 @@ flake8-bugbear = {version = "==25.11.29"}
 freezegun = {version = "==1.5.5"}
 frozenlist = {version = "==1.8.0"}
 gitdb = {version = "==4.0.12"}
-gitpython = {version = "==3.2.0"}
+gitpython = {version = "==3.2.1"}
 h11 = {version = "==0.16.0"}
 httpcore = {version = "==1.0.9"}
 httpx = {version = "==0.28.1"}
@@ -92,7 +92,7 @@ packageurl-python = {version = "==0.17.6"}
 packaging = {version = "==26.0"}
 parameterized = {version = "==0.9.0"}
 pathspec = {version = "==1.0.4"}
-platformdirs = {version = "==4.9.4"}
+platformdirs = {version = "==4.11.11"}
 pluggy = {version = "==1.6.0"}
 ply = {version = "==3.11"}
 policy-sentry = {version = "==0.14.2"}
