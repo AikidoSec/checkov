@@ -4,9 +4,15 @@ Write Pipfile from uv.lock with every dependency (including transitive) pinned.
 This makes `pipenv lock` fast because there is nothing to resolve.
 Run from repo root. Requires: uv.
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+
+def requirement_name(spec: str) -> str:
+    """Name part of 'pkg==1.0' or 'pkg @ git+https://...'."""
+    return re.split(r"==| @ ", spec, maxsplit=1)[0]
 
 
 def get_pinned_requirements() -> list[tuple[str, str]]:
@@ -30,33 +36,40 @@ def get_pinned_requirements() -> list[tuple[str, str]]:
         line = line.strip().rstrip("\\").strip()
         if not line or line.startswith("#") or line.startswith("--"):
             continue
-        parts = line.split(None, 1)
-        spec = parts[0].rstrip("\\")
-        if "==" not in spec:
+        spec, _, marker = (s.strip() for s in line.partition(";"))
+        if "==" not in spec and " @ " not in spec:
             continue
-        name = spec.split("==")[0].split("[")[0].lower()
+        name = requirement_name(spec).split("[")[0].lower()
         if name == "checkov":
             continue
-        raw = parts[1].strip() if len(parts) > 1 else ""
-        marker = raw.lstrip(";").strip() if raw.startswith(";") else ""
         out.append((spec, marker))
     return out
 
 
 def pipfile_line(spec: str, marker: str) -> str:
-    """One Pipfile line: name = value (pinned, with optional marker)."""
-    name = spec.split("==")[0]
-    ver = spec.split("==", 1)[1].split()[0] if "==" in spec else ""
+    """One Pipfile line: name = value (pinned or git ref, with optional marker)."""
+    name = requirement_name(spec)
+    if " @ " in spec:
+        url = spec.split(" @ ", 1)[1].strip()
+        if not url.startswith("git+"):
+            print(f"Unsupported direct reference for {name}: {url}", file=sys.stderr)
+            sys.exit(1)
+        repo_url, sep, ref = url.removeprefix("git+").rpartition("@")
+        if not sep or "/" in ref:
+            repo_url, ref = url.removeprefix("git+"), ""
+        value = f'git = "{repo_url}"' + (f', ref = "{ref}"' if ref else "")
+    else:
+        value = f'version = "=={spec.split("==", 1)[1].split()[0]}"'
     if marker:
-        return f'{name} = {{version = "=={ver}", markers = "{marker}"}}'
-    return f'{name} = {{version = "=={ver}"}}'
+        value += f', markers = "{marker}"'
+    return f"{name} = {{{value}}}"
 
 
 def main() -> None:
     repo = Path(__file__).resolve().parent.parent
     python_version = "3.14"  # match pyproject / uv.lock
     reqs = get_pinned_requirements()
-    by_name = {spec.split("==")[0].lower(): (spec, m) for spec, m in reqs}
+    by_name = {requirement_name(spec).lower(): (spec, m) for spec, m in reqs}
     lines = [
         "[[source]]",
         'name = "pypi"',
