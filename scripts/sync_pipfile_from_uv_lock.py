@@ -36,7 +36,6 @@ def get_pinned_requirements() -> list[tuple[str, str]]:
         line = line.strip().rstrip("\\").strip()
         if not line or line.startswith("#") or line.startswith("--"):
             continue
-        # spec is "package==version" or "package @ git+url@ref", optionally followed by "; marker"
         spec, _, marker = (s.strip() for s in line.partition(";"))
         if "==" not in spec and " @ " not in spec:
             continue
