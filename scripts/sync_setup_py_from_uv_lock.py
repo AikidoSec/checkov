@@ -26,16 +26,15 @@ def get_pinned_requirements() -> list[str]:
         line = line.strip().rstrip("\\").strip()
         if not line or line.startswith("#") or line.startswith("--"):
             continue
-        # spec is package==version or "package==version ; marker"
-        parts = line.split(None, 1)
-        spec = parts[0].rstrip("\\")
-        if "==" not in spec:
+        # spec is "package==version" or "package @ git+url@ref", optionally followed by "; marker"
+        spec, _, marker = (s.strip() for s in line.partition(";"))
+        if "==" not in spec and " @ " not in spec:
             continue
-        name = spec.split("==")[0].split("[")[0].lower()
+        name = re.split(r"==| @ ", spec, maxsplit=1)[0].split("[")[0].lower()
         if name == "checkov":
             continue
-        if len(parts) > 1 and parts[1].strip().startswith(";"):
-            spec = f"{spec} {parts[1].strip()}"
+        if marker:
+            spec = f"{spec} ; {marker}"
         lines.append(spec)
     return lines
 
